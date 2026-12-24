@@ -58,6 +58,10 @@ The supported environment overrides are:
 | `COMFY_NUNCHAKU_VERSION` | Expected combined distribution version | pinned in `build.sh` |
 | `COMFY_MONO_DECODE_REPOSITORY` | Mono Decode XPU custom-node source repository | pinned in `build.sh` |
 | `COMFY_MONO_DECODE_COMMIT` | Mono Decode XPU source revision | pinned in `build.sh` |
+| `AUTO_ROUND_REPOSITORY` | AutoRound source repository used for SageAttention XPU kernels | pinned in `build.sh` |
+| `AUTO_ROUND_COMMIT` | AutoRound ARK source revision; includes strided fused-QKV SageV1 support | pinned in `build.sh` |
+| `SAGE_ATTENTION_REPOSITORY` | SageAttention source repository with XPU dispatch | pinned in `build.sh` |
+| `SAGE_ATTENTION_COMMIT` | SageAttention XPU source revision | pinned in `build.sh` |
 
 ComfyUI repository, commit, and version must be updated together. Kitchen and
 AIMDO official dependency versions are separate from the versions of their

@@ -44,6 +44,10 @@ ARG COMFY_NUNCHAKU_COMMIT=9f5604445f56154dd44e8b4acfed1aef868003c5
 ARG COMFY_NUNCHAKU_VERSION=1.2.1+xpu.3
 ARG COMFY_MONO_DECODE_REPOSITORY=https://github.com/xiangyuT/comfy-mono-decode-xpu.git
 ARG COMFY_MONO_DECODE_COMMIT=8d6a155596418d0258adf3001e746a7a50ab45a7
+ARG AUTO_ROUND_REPOSITORY=https://github.com/intel/auto-round.git
+ARG AUTO_ROUND_COMMIT=d971c50e8a46077c1b7895b2a92fbd23085fce86
+ARG SAGE_ATTENTION_REPOSITORY=https://github.com/luoyu-intel/SageAttention.git
+ARG SAGE_ATTENTION_COMMIT=b7505f649562d25d1a3d035d2484d5728f7dc6cb
 ARG LLM_SCALER_SOURCE_REVISION=unknown
 ARG LLM_SCALER_SOURCE_DIRTY=unknown
 
@@ -390,6 +394,38 @@ RUN cd /llm && \
         --torch-version "${TORCH_VERSION}" \
         --xpu-target "${XPU_TARGET}"
 
+# ======== SageAttention / AutoRound ARK wheel branch ========
+FROM python-base AS sage-attention-wheel
+
+ARG AUTO_ROUND_REPOSITORY
+ARG AUTO_ROUND_COMMIT
+ARG SAGE_ATTENTION_REPOSITORY
+ARG SAGE_ATTENTION_COMMIT
+ARG XPU_TARGET
+
+RUN cd /llm && \
+    git clone --filter=blob:none --no-checkout \
+        "${AUTO_ROUND_REPOSITORY}" auto-round && \
+    git -C auto-round fetch --depth 1 origin "${AUTO_ROUND_COMMIT}" && \
+    git -C auto-round checkout --detach FETCH_HEAD && \
+    git clone --filter=blob:none --no-checkout \
+        "${SAGE_ATTENTION_REPOSITORY}" SageAttention && \
+    git -C SageAttention fetch --depth 1 origin "${SAGE_ATTENTION_COMMIT}" && \
+    git -C SageAttention checkout --detach FETCH_HEAD
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    set -eo pipefail && \
+    source /opt/intel/oneapi/setvars.sh --force && \
+    cd /llm/auto-round/auto_round_extension/ark && \
+    ARK_SYCL_TARGET="${XPU_TARGET}" \
+    pip wheel . --wheel-dir /wheels/sage-attention \
+        --no-deps --no-build-isolation && \
+    pip install --no-deps --force-reinstall \
+        /wheels/sage-attention/auto_round_lib-*.whl && \
+    cd /llm/SageAttention && \
+    pip wheel . --wheel-dir /wheels/sage-attention \
+        --no-deps --no-build-isolation
+
 # ======== Mono Decode custom-node branch ========
 FROM python-base AS mono-decode
 
@@ -454,6 +490,8 @@ ARG COMFY_AIMDO_PROVIDER_VERSION
 ARG TORCH_VERSION
 ARG COMFYUI_COMMIT
 ARG COMFY_AIMDO_COMMIT
+ARG AUTO_ROUND_COMMIT
+ARG SAGE_ATTENTION_COMMIT
 
 ENV TORCH_XPU_ARCH_LIST=${XPU_TARGET} \
     OMNI_XPU_DEVICE=${XPU_TARGET} \
@@ -470,6 +508,7 @@ COPY --from=kitchen-wheel /wheels/kitchen-provider/ /wheels/providers/
 COPY --from=aimdo-wheel /wheels/aimdo-provider/ /wheels/providers/
 COPY --from=kernel-wheel /wheels/ /wheels/
 COPY --from=mono-decode /llm/comfy-mono-decode-xpu /llm/ComfyUI/custom_nodes/comfy-mono-decode-xpu
+COPY --from=sage-attention-wheel /wheels/sage-attention/ /wheels/sage-attention/
 
 # All third-party requirements, including official Kitchen and AIMDO, are
 # already installed. Install the kernel and the two privately named XPU runtime
@@ -482,7 +521,9 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-deps --force-reinstall \
         /wheels/omni_xpu_kernel-*.whl \
         /wheels/providers/comfy_kitchen_xpu_runtime-${COMFY_KITCHEN_PROVIDER_VERSION}-*.whl \
-        /wheels/providers/comfy_aimdo_xpu_runtime-${COMFY_AIMDO_PROVIDER_VERSION}-*.whl && \
+        /wheels/providers/comfy_aimdo_xpu_runtime-${COMFY_AIMDO_PROVIDER_VERSION}-*.whl \
+        /wheels/sage-attention/auto_round_lib-*.whl \
+        /wheels/sage-attention/sageattention-*.whl && \
     pip check
 
 # The local custom node is intentionally a thin ComfyUI integration layer. It
@@ -554,6 +595,10 @@ ARG COMFY_NUNCHAKU_COMMIT
 ARG COMFY_NUNCHAKU_VERSION
 ARG COMFY_MONO_DECODE_REPOSITORY
 ARG COMFY_MONO_DECODE_COMMIT
+ARG AUTO_ROUND_REPOSITORY
+ARG AUTO_ROUND_COMMIT
+ARG SAGE_ATTENTION_REPOSITORY
+ARG SAGE_ATTENTION_COMMIT
 ARG LLM_SCALER_SOURCE_REVISION
 ARG LLM_SCALER_SOURCE_DIRTY
 
@@ -592,7 +637,11 @@ LABEL org.opencontainers.image.version="${IMAGE_TAG}" \
       com.intel.omni.comfy-nunchaku.version="${COMFY_NUNCHAKU_VERSION}" \
       com.intel.omni.comfy-nunchaku.revision="${COMFY_NUNCHAKU_COMMIT}" \
       com.intel.omni.comfy-mono-decode.repository="${COMFY_MONO_DECODE_REPOSITORY}" \
-      com.intel.omni.comfy-mono-decode.revision="${COMFY_MONO_DECODE_COMMIT}"
+      com.intel.omni.comfy-mono-decode.revision="${COMFY_MONO_DECODE_COMMIT}" \
+      com.intel.omni.auto-round.repository="${AUTO_ROUND_REPOSITORY}" \
+      com.intel.omni.auto-round.revision="${AUTO_ROUND_COMMIT}" \
+      com.intel.omni.sage-attention.repository="${SAGE_ATTENTION_REPOSITORY}" \
+      com.intel.omni.sage-attention.revision="${SAGE_ATTENTION_COMMIT}"
 
 ENV OMNIXPU_INTERPOLATE_FIX=0 \
     OMNIXPU_H3_TE_INT8_CR=1 \
@@ -629,6 +678,10 @@ ENV OMNIXPU_INTERPOLATE_FIX=0 \
     OMNI_COMFY_NUNCHAKU_REVISION="${COMFY_NUNCHAKU_COMMIT}" \
     OMNI_COMFY_MONO_DECODE_REPOSITORY="${COMFY_MONO_DECODE_REPOSITORY}" \
     OMNI_COMFY_MONO_DECODE_REVISION="${COMFY_MONO_DECODE_COMMIT}" \
+    OMNI_AUTO_ROUND_REPOSITORY="${AUTO_ROUND_REPOSITORY}" \
+    OMNI_AUTO_ROUND_REVISION="${AUTO_ROUND_COMMIT}" \
+    OMNI_SAGE_ATTENTION_REPOSITORY="${SAGE_ATTENTION_REPOSITORY}" \
+    OMNI_SAGE_ATTENTION_REVISION="${SAGE_ATTENTION_COMMIT}" \
     MONO_DECODE_XPU=1 \
     MONO_DECODE_XPU_DRAFT_INT4=1
 

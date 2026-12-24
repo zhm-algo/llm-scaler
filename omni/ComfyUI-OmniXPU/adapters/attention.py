@@ -3,6 +3,7 @@ import hashlib
 import logging
 import os
 import sys
+from functools import lru_cache
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 
@@ -1472,6 +1473,70 @@ def apply():
         _backend_name,
         rebound,
     )
+
+    if target == "bmg" and _backend_name == "cute":
+        import comfy.ldm.minimax.model as minimax_model
+
+        @lru_cache(maxsize=1)
+        def prepare_minimax_sage():
+            try:
+                import auto_round_kernel as ark
+                from sageattention import sageattn
+            except (ImportError, OSError) as exc:
+                raise RuntimeError("MiniMax H3 SageAttention dependencies could not be loaded") from exc
+            if not torch.xpu.is_available() or ark.xpu_lib is None:
+                raise RuntimeError("MiniMax H3 SageAttention requires the AutoRound XPU backend")
+            return sageattn
+
+        @wrap_attn
+        def minimax_sage_attention(
+            q, k, v, heads, mask=None, attn_precision=None,
+            skip_reshape=False, skip_output_reshape=False, **kwargs,
+        ):
+            eligible = (
+                (kwargs.get("transformer_options") or {}).get("omnixpu_minimax_sage", False)
+                and mask is None
+                and attn_precision is None
+                and skip_reshape
+                and heads == 56
+                and q.ndim == 4
+                and q.shape[0] == 1
+                and q.shape[1] == heads
+                and q.shape[-1] == 128
+                and q.shape == k.shape == v.shape
+                and q.device.type == "xpu"
+                and q.device == k.device == v.device
+                and q.dtype == k.dtype == v.dtype == torch.bfloat16
+                and all(t.stride(-1) == 1 and all(s > 0 for s in t.stride())
+                        and not t.requires_grad for t in (q, k, v))
+                and not kwargs.get("is_causal", False)
+                and not kwargs.get("dropout_p", 0.0)
+                and not kwargs.get("enable_gqa", False)
+                and "scale" not in kwargs
+            )
+            if not eligible:
+                return attention_omni(
+                    q, k, v, heads, mask=mask, attn_precision=attn_precision,
+                    skip_reshape=skip_reshape,
+                    skip_output_reshape=skip_output_reshape, **kwargs,
+                )
+            route_count = _record_attention_route("minimax_h3_sage_v1")
+            if 0 < route_count <= 3:
+                log.info(
+                    "[OmniXPU] attention SAGE_H3 #%d: heads=%d seq=%d dtype=%s device=%s",
+                    route_count, heads, q.shape[2], q.dtype, q.device,
+                )
+            out = prepare_minimax_sage()(q, k, v, tensor_layout="HND", is_causal=False)
+            return out if skip_output_reshape else out.transpose(1, 2).reshape(
+                q.shape[0], -1, heads * 128
+            )
+
+        minimax_sage_attention._omnixpu_minimax_sage_prepare = prepare_minimax_sage
+        minimax_model.optimized_attention = minimax_sage_attention
+        log.warning(
+            "[OmniXPU] experimental MiniMax H3 SageV1 is available; "
+            "enable it in a workflow to use it. Results can differ from CUTE"
+        )
 
     # Also register via the official API
     if hasattr(attn_mod, "register_attention_function"):

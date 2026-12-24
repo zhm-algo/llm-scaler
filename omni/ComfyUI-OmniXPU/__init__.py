@@ -52,6 +52,9 @@ try:
         diag = _load("nodes/diagnostics.py", f"{_PKG}.nodes.diagnostics")
         NODE_CLASS_MAPPINGS["OmniXPUStatus"] = diag.OmniXPUStatus
         NODE_DISPLAY_NAME_MAPPINGS["OmniXPUStatus"] = "OmniXPU Status"
+        minimax_sage = _load("nodes/minimax_sage.py", f"{_PKG}.nodes.minimax_sage")
+        NODE_CLASS_MAPPINGS["OmniXPUMiniMaxSage"] = minimax_sage.OmniXPUMiniMaxSage
+        NODE_DISPLAY_NAME_MAPPINGS["OmniXPUMiniMaxSage"] = "OmniXPU MiniMax H3 Sage Switch"
 
 except Exception as e:
     import traceback

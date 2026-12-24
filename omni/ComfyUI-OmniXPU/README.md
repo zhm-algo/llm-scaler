@@ -237,6 +237,13 @@ On Windows, CUTE is never selected implicitly. A wheel built explicitly with
 `OMNI_XPU_REQUIRE_CUTE=1` still uses PyTorch SDPA by default; set
 `OMNI_ATTN_BACKEND=cute` before launching ComfyUI to enable the CUTE routes.
 
+The Omni ComfyUI image installs the pinned AutoRound ARK and SageAttention XPU
+packages so eligible MiniMax H3 attention can use the experimental SageV1
+route. Add **OmniXPU MiniMax H3 Sage Switch** between the MiniMax H3 model
+loader and the guider. The switch is off unless it is enabled in the workflow;
+it does not require a Sage environment variable or restart between runs.
+Only eligible single-GPU B1/H56/BF16/D128 MiniMax H3 attention uses Sage.
+
 For diagnostics, the per-call CUTE output scan can be enabled explicitly. It
 is disabled by default because validated CUTE routes accumulate in FP32 and a
 full output scan adds a shape-proportional temporary allocation. Explicit
